@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>VoiceType — Offline AI Voice Assistant</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+<style>
+:root {
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --panel: #eef1f8;
+  --border: #d0d6e8;
+  --accent: #0077cc;
+  --accent2: #6d28d9;
+  --accent3: #e5194a;
+  --text: #1a1a2e;
+  --muted: #7a839e;
+  --listening: #0077cc;
+  --stopped: #e5194a;
+  --interim: #6d28d9;
+  --green: #059669;
+  --orange: #d97706;
+  --font-head: 'Syne', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: var(--font-mono); min-height: 100vh;
+  overflow-x: hidden; display: flex; flex-direction: column; align-items: center;
+}
+body::before {
+  content: ''; position: fixed; inset: 0;
+  background-image: linear-gradient(rgba(0,119,204,0.04) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,119,204,0.04) 1px,transparent 1px);
+  background-size: 40px 40px; pointer-events: none; z-index: 0;
+}
+body::after {
+  content: ''; position: fixed; width: 600px; height: 600px;
+  background: radial-gradient(circle,rgba(0,119,204,0.06) 0%,transparent 70%);
+  top: -200px; left: 50%; transform: translateX(-50%);
+  pointer-events: none; z-index: 0;
+}
+.wrapper { position: relative; z-index: 1; width: 100%; max-width: 920px; padding: 32px 24px 72px; }
+
+/* HEADER */
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 32px; }
+.logo { font-family: var(--font-head); font-weight: 800; font-size: clamp(20px,4vw,28px); letter-spacing: -1px; color: var(--text); display: flex; align-items: center; gap: 10px; }
+.logo .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px rgba(0,119,204,0.45); animation: pulse-dot 2s infinite; }
+@keyframes pulse-dot { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.7)} }
+.version-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); padding: 4px 10px; border-radius: 20px; letter-spacing: 1px; }
+
+/* MODE TABS */
+.mode-tabs { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 4px; gap: 4px; margin-bottom: 28px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+.mode-tab { flex: 1; font-family: var(--font-head); font-weight: 600; font-size: 13px; letter-spacing: 0.5px; padding: 10px 18px; border: none; border-radius: 9px; cursor: pointer; background: transparent; color: var(--muted); transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.mode-tab.active { background: var(--accent); color: #fff; box-shadow: 0 2px 12px rgba(0,119,204,0.3); }
+.mode-tab:not(.active):hover { background: var(--panel); color: var(--text); }
+.tab-badge { font-size: 10px; padding: 2px 7px; border-radius: 20px; background: rgba(255,255,255,0.25); letter-spacing: 0.5px; }
+.mode-tab:not(.active) .tab-badge { background: var(--border); }
+
+/* ERROR */
+.error-box { display: none; background: rgba(229,25,74,0.06); border: 1px solid rgba(229,25,74,0.25); border-radius: 10px; padding: 14px 18px; font-size: 13px; color: #b3002d; margin-bottom: 20px; line-height: 1.6; }
+.error-box.show { display: block; }
+
+/* STATUS */
+.status-strip { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 24px; font-size: 13px; letter-spacing: 0.5px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--stopped); flex-shrink: 0; transition: background 0.3s, box-shadow 0.3s; }
+.status-dot.active { background: var(--listening); box-shadow: 0 0 8px rgba(0,119,204,0.5); animation: blink 1.2s infinite; }
+.status-dot.processing { background: var(--orange); box-shadow: 0 0 8px rgba(217,119,6,0.5); animation: blink 0.6s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.35} }
+.status-txt { color: var(--muted); flex: 1; }
+.mode-badge { padding: 3px 10px; border-radius: 20px; font-size: 10px; letter-spacing: 1px; }
+.badge-online { background: rgba(0,119,204,0.1); border: 1px solid rgba(0,119,204,0.3); color: var(--accent); }
+.badge-offline { background: rgba(5,150,105,0.1); border: 1px solid rgba(5,150,105,0.3); color: var(--green); }
+
+/* BUTTONS */
+.btn-main { font-family: var(--font-head); font-weight: 600; font-size: 14px; letter-spacing: 0.5px; padding: 12px 28px; border-radius: 10px; border: none; cursor: pointer; display: flex; align-items: center; gap: 9px; transition: all 0.2s; position: relative; overflow: hidden; }
+.btn-main:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-main:not(:disabled):active { transform: scale(0.97); }
+.btn-start { background: linear-gradient(135deg,#0077cc,#005fa3); color: #fff; box-shadow: 0 4px 16px rgba(0,119,204,0.25); }
+.btn-start:not(:disabled):hover { box-shadow: 0 6px 24px rgba(0,119,204,0.4); }
+.btn-stop { background: linear-gradient(135deg,#e5194a,#b30035); color: #fff; box-shadow: 0 4px 16px rgba(229,25,74,0.2); }
+.btn-stop:not(:disabled):hover { box-shadow: 0 6px 24px rgba(229,25,74,0.35); }
+.btn-load { background: linear-gradient(135deg,#059669,#047857); color: #fff; box-shadow: 0 4px 16px rgba(5,150,105,0.2); }
+.btn-load:not(:disabled):hover { box-shadow: 0 6px 24px rgba(5,150,105,0.35); }
+.btn-sec { font-family: var(--font-mono); font-size: 12px; padding: 9px 16px; background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; cursor: pointer; letter-spacing: 0.5px; transition: all 0.2s; display: flex; align-items: center; gap: 7px; }
+.btn-sec:hover { border-color: var(--accent); color: var(--accent); background: rgba(0,119,204,0.05); }
+.btn-sec:disabled { opacity: 0.3; cursor: not-allowed; }
+.control-panel { display: flex; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; align-items: center; }
+.lang-toggle { margin-left: auto; display: flex; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.lang-btn { font-family: var(--font-mono); font-size: 11px; padding: 8px 13px; border: none; background: transparent; color: var(--muted); cursor: pointer; letter-spacing: 0.5px; transition: all 0.2s; }
+.lang-btn.active { background: rgba(0,119,204,0.1); color: var(--accent); }
+
+/* LIVE BOX */
+.live-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 24px; min-height: 80px; position: relative; overflow: hidden; }
+.live-label { font-size: 10px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.live-text { font-size: 14px; line-height: 1.7; color: var(--text); min-height: 22px; word-break: break-word; }
+.live-text .interim { color: var(--interim); font-style: italic; opacity: 0.8; }
+.live-box .scan-line { position: absolute; bottom: 0; left: -100%; width: 50%; height: 2px; background: linear-gradient(90deg,transparent,var(--accent),transparent); opacity: 0; transition: opacity 0.3s; }
+.live-box.active .scan-line { opacity: 1; animation: scan 2s linear infinite; }
+@keyframes scan { from{left:-50%} to{left:100%} }
+.mic-wave { display: inline-flex; align-items: center; gap: 2px; }
+.mic-wave span { display: inline-block; width: 3px; border-radius: 2px; background: var(--accent); animation: wave 0.8s ease-in-out infinite; }
+.mic-wave span:nth-child(1){height:5px;animation-delay:0s}
+.mic-wave span:nth-child(2){height:9px;animation-delay:.1s}
+.mic-wave span:nth-child(3){height:13px;animation-delay:.2s}
+.mic-wave span:nth-child(4){height:9px;animation-delay:.3s}
+.mic-wave span:nth-child(5){height:5px;animation-delay:.4s}
+@keyframes wave { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(0.35)} }
+
+/* MODEL PANEL */
+.model-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 24px; margin-bottom: 24px; box-shadow: 0 2px 12px rgba(0,0,0,0.05); }
+.model-panel-title { font-family: var(--font-head); font-weight: 700; font-size: 16px; margin-bottom: 6px; }
+.model-panel-sub { font-size: 12px; color: var(--muted); margin-bottom: 20px; line-height: 1.7; }
+.model-cards { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin-bottom: 20px; }
+@media(max-width:560px){.model-cards{grid-template-columns:1fr}}
+.model-card { border: 2px solid var(--border); border-radius: 10px; padding: 14px 16px; cursor: pointer; transition: all 0.2s; background: var(--panel); position: relative; }
+.model-card:hover { border-color: var(--accent); background: rgba(0,119,204,0.04); }
+.model-card.selected { border-color: var(--accent); background: rgba(0,119,204,0.07); }
+.mc-name { font-family: var(--font-head); font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.mc-size { font-size: 11px; color: var(--accent); font-weight: 700; margin-bottom: 4px; }
+.mc-desc { font-size: 11px; color: var(--muted); line-height: 1.5; }
+.mc-check { position: absolute; top: 10px; right: 10px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); display: none; align-items: center; justify-content: center; }
+.mc-check svg { width: 10px; height: 10px; stroke: #fff; stroke-width: 3; fill: none; }
+.model-card.selected .mc-check { display: flex; }
+.model-load-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.model-cache-note { font-size: 11px; color: var(--muted); flex: 1; display: flex; align-items: center; gap: 6px; }
+.dl-progress { display: none; margin-top: 18px; }
+.dl-progress.show { display: block; }
+.progress-track { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; height: 8px; overflow: hidden; margin-bottom: 8px; }
+.progress-fill { height: 100%; background: linear-gradient(90deg,#0077cc,#00b4ff); border-radius: 20px; width: 0%; transition: width 0.4s ease; }
+.progress-text { font-size: 12px; color: var(--muted); }
+.progress-file { font-size: 11px; color: var(--muted); margin-top: 3px; opacity: 0.7; }
+
+/* MODEL LOADED BADGE */
+.model-loaded-badge { display: none; align-items: center; gap: 8px; background: rgba(5,150,105,0.08); border: 1px solid rgba(5,150,105,0.25); border-radius: 10px; padding: 10px 16px; margin-bottom: 20px; font-size: 13px; color: var(--green); }
+.model-loaded-badge.show { display: flex; }
+.proc-chip { display: none; align-items: center; gap: 8px; background: rgba(217,119,6,0.08); border: 1px solid rgba(217,119,6,0.25); border-radius: 20px; padding: 5px 12px; font-size: 12px; color: var(--orange); }
+.proc-chip.show { display: inline-flex; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+
+/* WAVEFORM */
+.wf-canvas { width: 100%; height: 44px; display: block; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); margin-bottom: 10px; }
+
+/* DEMO FIELDS */
+.section-label { font-size: 10px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+.section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.demo-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 24px; }
+@media(max-width:580px){.demo-fields{grid-template-columns:1fr}}
+.field-group { display: flex; flex-direction: column; gap: 7px; }
+.field-group label { font-size: 11px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+.demo-input, .demo-ta, .demo-ce { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-family: var(--font-mono); font-size: 13px; padding: 11px 13px; outline: none; width: 100%; transition: border-color 0.2s, box-shadow 0.2s; }
+.demo-input:focus, .demo-ta:focus, .demo-ce:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,119,204,0.1); }
+.demo-ta { min-height: 110px; resize: vertical; }
+.demo-ce { min-height: 76px; cursor: text; line-height: 1.6; }
+.demo-ce:focus { outline: none; }
+.full-w { grid-column: 1/-1; }
+.field-meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 3px; }
+
+/* NUM MAP */
+.nm-toggle { font-size: 11px; color: var(--muted); cursor: pointer; text-decoration: underline dotted; letter-spacing: 0.5px; background: none; border: none; padding: 0; display: inline-flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.nm-toggle:hover { color: var(--accent); }
+.nm-panel { display: none; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-top: 8px; margin-bottom: 24px; font-size: 11px; color: var(--muted); }
+.nm-panel.open { display: block; }
+.nm-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(110px,1fr)); gap: 6px; margin-top: 10px; }
+.nmi { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; display: flex; justify-content: space-between; gap: 4px; }
+.nmi .h { color: #6d28d9; } .nmi .e { color: var(--accent); }
+
+[data-tip] { position: relative; }
+[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: #1a1a2e; color: #f0f0f8; font-size: 11px; padding: 5px 10px; border-radius: 6px; white-space: nowrap; z-index: 100; border: 1px solid var(--border); }
+.kbd { display: inline-block; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; font-size: 10px; padding: 1px 6px; color: var(--muted); font-family: var(--font-mono); }
+footer { margin-top: 40px; text-align: center; font-size: 11px; color: var(--muted); letter-spacing: 0.5px; line-height: 2; }
+@media(max-width:580px){.control-panel{gap:8px}.lang-toggle{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrapper">
+  <header>
+    <div class="logo"><div class="dot"></div>VoiceType</div>
+    <span class="version-tag">v3.0 · Whisper AI</span>
+  </header>
+
+  <div class="mode-tabs">
+    <button class="mode-tab active" id="tabOnline">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M1 6s4-4 11-4 11 4 11 4"/><path d="M5 10s2.5-2.5 7-2.5 7 2.5 7 2.5"/><path d="M9 14s1-1 3-1 3 1 3 1"/><line x1="12" y1="18" x2="12.01" y2="18" stroke-linecap="round" stroke-width="3"/></svg>
+      Online Mode <span class="tab-badge">Web Speech</span>
+    </button>
+    <button class="mode-tab" id="tabOffline">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      Offline AI Mode <span class="tab-badge">Whisper</span>
+    </button>
+  </div>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <!-- ── ONLINE SECTION ── -->
+  <div id="sectionOnline">
+    <div class="status-strip">
+      <div class="status-dot" id="onDot"></div>
+      <span class="status-txt" id="onTxt">Ready — click Start or press Space</span>
+      <span class="mode-badge badge-online">Web Speech API</span>
+    </div>
+    <div class="control-panel">
+      <button class="btn-main btn-start" id="btnStart" data-tip="Space to toggle">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        Start Listening
+      </button>
+      <button class="btn-main btn-stop" id="btnStop" style="display:none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2.5"/></svg>
+        Stop
+      </button>
+      <button class="btn-sec" id="btnOnClear">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>Clear
+      </button>
+      <button class="btn-sec" id="btnOnCopy">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy
+      </button>
+      <div class="lang-toggle">
+        <button class="lang-btn" id="langHI" onclick="setLang('hi-IN')">HI-IN</button>
+        <button class="lang-btn active" id="langEN" onclick="setLang('en-IN')">EN-IN</button>
+      </div>
+    </div>
+    <div class="live-box" id="onLiveBox">
+      <div class="live-label">
+        <span class="mic-wave" id="onMicWave" style="display:none"><span></span><span></span><span></span><span></span><span></span></span>
+        Live Transcript
+      </div>
+      <div class="live-text" id="onLiveText"><span style="color:var(--muted);font-style:italic">Transcript appears here as you speak…</span></div>
+      <div class="scan-line"></div>
+    </div>
+  </div>
+
+  <!-- ── OFFLINE SECTION ── -->
+  <div id="sectionOffline" style="display:none">
+    <div class="model-panel" id="modelPanel">
+      <div class="model-panel-title">🤖 Select Whisper AI Model</div>
+      <div class="model-panel-sub">
+        Models download once and are <strong>cached in your browser</strong> — works 100% offline after that.<br>
+        Your audio never leaves the device. Whisper always outputs English text.
+      </div>
+      <div class="model-cards">
+        <div class="model-card" data-model="Xenova/whisper-tiny" onclick="selectModel(this)">
+          <div class="mc-check"><svg viewBox="0 0 12 10"><polyline points="1,5 4,9 11,1"/></svg></div>
+          <div class="mc-name">Tiny</div>
+          <div class="mc-size">~40 MB</div>
+          <div class="mc-desc">Fastest. Good for quick notes.</div>
+        </div>
+        <div class="model-card selected" data-model="Xenova/whisper-base" onclick="selectModel(this)">
+          <div class="mc-check"><svg viewBox="0 0 12 10"><polyline points="1,5 4,9 11,1"/></svg></div>
+          <div class="mc-name">Base ★</div>
+          <div class="mc-size">~74 MB</div>
+          <div class="mc-desc">Best balance of speed &amp; accuracy.</div>
+        </div>
+        <div class="model-card" data-model="Xenova/whisper-small" onclick="selectModel(this)">
+          <div class="mc-check"><svg viewBox="0 0 12 10"><polyline points="1,5 4,9 11,1"/></svg></div>
+          <div class="mc-name">Small</div>
+          <div class="mc-size">~244 MB</div>
+          <div class="mc-desc">Highest accuracy. Slower on CPU.</div>
+        </div>
+      </div>
+      <div class="model-load-row">
+        <button class="btn-main btn-load" id="btnLoadModel" onclick="loadWhisperModel()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="8 17 12 21 16 17"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.88 18.09A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.29"/></svg>
+          Download &amp; Load Model
+        </button>
+        <div class="model-cache-note">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Cached in browser — offline after first load
+        </div>
+      </div>
+      <div class="dl-progress" id="dlProgress">
+        <div class="progress-track"><div class="progress-fill" id="pFill"></div></div>
+        <div class="progress-text" id="pText">Downloading…</div>
+        <div class="progress-file" id="pFile"></div>
+      </div>
+    </div>
+
+    <div class="model-loaded-badge" id="loadedBadge">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+      <span id="loadedTxt">Whisper Base loaded — fully offline</span>
+    </div>
+
+    <div id="offControls" style="display:none">
+      <div class="status-strip">
+        <div class="status-dot" id="offDot"></div>
+        <span class="status-txt" id="offTxt">Ready — click Start Recording</span>
+        <div class="proc-chip" id="procChip">
+          <svg class="spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+          Transcribing…
+        </div>
+        <span class="mode-badge badge-offline">Whisper · Offline</span>
+      </div>
+      <div class="control-panel">
+        <button class="btn-main btn-start" id="btnOffStart">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          Start Recording
+        </button>
+        <button class="btn-main btn-stop" id="btnOffStop" style="display:none">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2.5"/></svg>
+          Stop
+        </button>
+        <button class="btn-sec" id="btnOffClear">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>Clear
+        </button>
+        <button class="btn-sec" id="btnOffCopy">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy
+        </button>
+      </div>
+      <div class="live-box" id="offLiveBox">
+        <div class="live-label">
+          <span class="mic-wave" id="offMicWave" style="display:none"><span></span><span></span><span></span><span></span><span></span></span>
+          Whisper Transcript
+          <span style="margin-left:auto;font-size:10px;color:var(--muted)">speak → pause → text appears</span>
+        </div>
+        <canvas class="wf-canvas" id="wfCanvas"></canvas>
+        <div class="live-text" id="offLiveText"><span style="color:var(--muted);font-style:italic">Start recording and speak — text appears after each pause…</span></div>
+        <div class="scan-line"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SHARED DEMO FIELDS ── -->
+  <div class="section-label">Test Fields — Focus any field and speak</div>
+  <div class="demo-fields">
+    <div class="field-group">
+      <label>Single-line Input</label>
+      <input class="demo-input" id="field1" type="text" placeholder="Click here, then speak…"/>
+      <div class="field-meta"><span id="cnt1">0 chars</span><span>input</span></div>
+    </div>
+    <div class="field-group">
+      <label>Number / Code Field</label>
+      <input class="demo-input" id="field2" type="text" placeholder="Numbers, mixed language…"/>
+      <div class="field-meta"><span id="cnt2">0 chars</span><span>input</span></div>
+    </div>
+    <div class="field-group full-w">
+      <label>Multi-line Textarea</label>
+      <textarea class="demo-ta" id="field3" placeholder="Click here and dictate…"></textarea>
+      <div class="field-meta"><span id="cnt3">0 chars · 0 words</span><span>textarea</span></div>
+    </div>
+    <div class="field-group full-w">
+      <label>Rich Editable (contenteditable)</label>
+      <div class="demo-ce" id="field4" contenteditable="true" spellcheck="false" tabindex="0">Click here to place cursor, then speak…</div>
+      <div class="field-meta"><span id="cnt4">0 chars</span><span>contenteditable</span></div>
+    </div>
+  </div>
+
+  <button class="nm-toggle" onclick="toggleNM(this)">
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    View Hindi→English number conversion map
+  </button>
+  <div class="nm-panel" id="nmPanel">
+    <div style="font-size:12px;color:var(--text);margin-bottom:4px">Spoken Hindi number words are auto-converted to English:</div>
+    <div class="nm-grid" id="nmGrid"></div>
+  </div>
+
+  <footer>
+    <span class="kbd">Space</span> toggles online mode &nbsp;·&nbsp;
+    Offline: speak then pause — text appears &nbsp;·&nbsp;
+    Audio stays on your device &nbsp;·&nbsp;
+    Chrome / Edge required
+  </footer>
+</div>
+
+<script type="module">
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2';
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
+// ═══ HINDI→ENGLISH MAP ═══════════════════════════════════════
+const HM = {
+  'ek':'one','do':'two','teen':'three','char':'four','paanch':'five',
+  'chhe':'six','che':'six','saat':'seven','aath':'eight','nau':'nine','das':'ten',
+  'gyarah':'eleven','barah':'twelve','terah':'thirteen','chaudah':'fourteen',
+  'pandrah':'fifteen','solah':'sixteen','satrah':'seventeen','atharah':'eighteen',
+  'unnis':'nineteen','bees':'twenty','tees':'thirty','chaalees':'forty',
+  'pachaas':'fifty','saath':'sixty','sattar':'seventy','assi':'eighty',
+  'nabbe':'ninety','sau':'hundred','hazaar':'thousand',
+  'ikkis':'twenty one','baais':'twenty two','teis':'twenty three',
+  'chaubis':'twenty four','pachis':'twenty five','chabbis':'twenty six',
+  'sattais':'twenty seven','atthaais':'twenty eight','untees':'twenty nine',
+  'ikattees':'thirty one','battees':'thirty two','taintees':'thirty three',
+  'chautees':'thirty four','paintees':'thirty five','chhattees':'thirty six',
+  'saintees':'thirty seven','artees':'thirty eight','untaalees':'thirty nine',
+  'ikyaalees':'forty one','bayaalees':'forty two','tentaalees':'forty three',
+  'chavaalees':'forty four','paintaalees':'forty five','chhiyaalees':'forty six',
+  'santaalees':'forty seven','antaalees':'forty eight','unchaas':'forty nine',
+  'ikyaavan':'fifty one','baavan':'fifty two','tirpan':'fifty three',
+  'chauvan':'fifty four','pachpan':'fifty five','chhappan':'fifty six',
+  'sattavan':'fifty seven','atthaavan':'fifty eight','unsath':'fifty nine',
+  'iksath':'sixty one','basath':'sixty two','tirsath':'sixty three',
+  'chausath':'sixty four','painsath':'sixty five','chhiyasath':'sixty six',
+  'sarsath':'sixty seven','arsath':'sixty eight','unattar':'sixty nine',
+  'ikattar':'seventy one','bahattar':'seventy two','tihattar':'seventy three',
+  'chauhattar':'seventy four','pachhattar':'seventy five','chhihattar':'seventy six',
+  'satattar':'seventy seven','athattar':'seventy eight','unnasi':'seventy nine',
+  'ikyaasi':'eighty one','bayaasi':'eighty two','tiraasi':'eighty three',
+  'chauraasi':'eighty four','pachaasi':'eighty five','chhiyaasi':'eighty six',
+  'sattaasi':'eighty seven','atthaasi':'eighty eight',
+  'ikyanbe':'ninety one','bayanbe':'ninety two','tiranbe':'ninety three',
+  'chauranbe':'ninety four','pachanbe':'ninety five','chhiyanbe':'ninety six',
+  'sattanbe':'ninety seven','atthanbe':'ninety eight','ninyaanbe':'ninety nine',
+  'nahin':'no','haan':'yes','aur':'and','ya':'or',
+  'full stop':'.','comma':',','question mark':'?','exclamation mark':'!',
+  'new line':'\n','naya line':'\n',
+};
+
+const nmGrid = document.getElementById('nmGrid');
+Object.entries(HM).forEach(([h,e]) => {
+  if (e.length < 20 && !/[\n.]/.test(e)) {
+    const d = document.createElement('div');
+    d.className = 'nmi';
+    d.innerHTML = `<span class="h">${h}</span><span class="e">→${e}</span>`;
+    nmGrid.appendChild(d);
+  }
+});
+
+window.toggleNM = (btn) => {
+  const p = document.getElementById('nmPanel');
+  p.classList.toggle('open');
+  btn.lastChild.textContent = p.classList.contains('open') ? ' Hide number map' : ' View Hindi→English number conversion map';
+};
+
+function processText(raw) {
+  let t = raw.trim().toLowerCase();
+  const keys = Object.keys(HM).sort((a,b) => b.length - a.length);
+  for (const k of keys) {
+    t = t.replace(new RegExp(`(?<![a-z])${k.replace(/\s+/g,'\\s+')}(?![a-z])`, 'gi'), HM[k]);
+  }
+  return t.trim();
+}
+
+// ═══ CURSOR INSERTION ═══════════════════════════════════════
+let lastEl = null, lastType = null, savedRange = null;
+
+document.addEventListener('focusin', e => {
+  const el = e.target, tag = el.tagName?.toLowerCase();
+  if (tag === 'input' || tag === 'textarea') { lastEl = el; lastType = 'input'; savedRange = null; }
+  else if (el.isContentEditable) { lastEl = el; lastType = 'ce'; }
+}, true);
+
+document.addEventListener('selectionchange', () => {
+  const el = document.activeElement;
+  if (el?.isContentEditable) {
+    const s = window.getSelection();
+    if (s && s.rangeCount > 0) savedRange = s.getRangeAt(0).cloneRange();
+  }
+});
+
+function getEditable() {
+  const el = document.activeElement;
+  if (!el) return null;
+  const tag = el.tagName?.toLowerCase();
+  if (tag === 'input' || tag === 'textarea') return { el, type: 'input' };
+  if (el.isContentEditable) return { el, type: 'ce' };
+  return null;
+}
+
+function insertText(text) {
+  let t = getEditable() || (lastEl ? { el: lastEl, type: lastType } : null);
+  if (!t) return false;
+  const { el, type } = t;
+  if (type === 'input') {
+    const s = el.selectionStart ?? el.value.length;
+    const e = el.selectionEnd ?? el.value.length;
+    el.value = el.value.slice(0, s) + text + el.value.slice(e);
+    const np = s + text.length;
+    el.setSelectionRange(np, np);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    updateCtrs();
+    return true;
+  }
+  if (type === 'ce') {
+    el.focus();
+    const sel = window.getSelection();
+    let range;
+    if (sel && sel.rangeCount > 0) range = sel.getRangeAt(0);
+    else if (savedRange) { range = savedRange.cloneRange(); sel.removeAllRanges(); sel.addRange(range); }
+    else { range = document.createRange(); range.selectNodeContents(el); range.collapse(false); }
+    range.deleteContents();
+    const parts = text.split('\n');
+    const frag = document.createDocumentFragment();
+    parts.forEach((p, i) => { if (i > 0) frag.appendChild(document.createElement('br')); if (p) frag.appendChild(document.createTextNode(p)); });
+    range.insertNode(frag);
+    range.collapse(false);
+    if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    updateCtrs();
+    return true;
+  }
+  return false;
+}
+
+function updateCtrs() {
+  const f1 = document.getElementById('field1'), f2 = document.getElementById('field2');
+  const f3 = document.getElementById('field3'), f4 = document.getElementById('field4');
+  document.getElementById('cnt1').textContent = f1.value.length + ' chars';
+  document.getElementById('cnt2').textContent = f2.value.length + ' chars';
+  document.getElementById('cnt3').textContent = `${f3.value.length} chars · ${f3.value.trim() ? f3.value.trim().split(/\s+/).length : 0} words`;
+  document.getElementById('cnt4').textContent = (f4.textContent || '').length + ' chars';
+}
+
+const f4 = document.getElementById('field4');
+f4.addEventListener('focus', () => { if (f4.textContent === 'Click here to place cursor, then speak…') f4.textContent = ''; });
+f4.addEventListener('blur', () => { if (!f4.textContent.trim()) f4.textContent = 'Click here to place cursor, then speak…'; });
+['field1','field2','field3'].forEach(id => document.getElementById(id).addEventListener('input', updateCtrs));
+f4.addEventListener('input', updateCtrs);
+
+// ═══ MODE TOGGLE ═════════════════════════════════════════════
+let mode = 'online';
+function setMode(m) {
+  mode = m;
+  document.getElementById('sectionOnline').style.display = m === 'online' ? '' : 'none';
+  document.getElementById('sectionOffline').style.display = m === 'offline' ? '' : 'none';
+  document.getElementById('tabOnline').classList.toggle('active', m === 'online');
+  document.getElementById('tabOffline').classList.toggle('active', m === 'offline');
+}
+document.getElementById('tabOnline').addEventListener('click', () => setMode('online'));
+document.getElementById('tabOffline').addEventListener('click', () => setMode('offline'));
+
+// ═══ ONLINE MODE (Web Speech API) ════════════════════════════
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recog = null, isListening = false, shouldRestart = false, onLang = 'en-IN', onFinal = '';
+const onDot = document.getElementById('onDot'), onTxt = document.getElementById('onTxt');
+const onLiveBox = document.getElementById('onLiveBox'), onLiveText = document.getElementById('onLiveText');
+const onMW = document.getElementById('onMicWave'), btnStart = document.getElementById('btnStart'), btnStop = document.getElementById('btnStop');
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function onSetStatus(active, msg) {
+  onTxt.textContent = msg; onDot.classList.toggle('active', active);
+  onLiveBox.classList.toggle('active', active); onMW.style.display = active ? 'inline-flex' : 'none';
+}
+function onUpdateTxt(fin, interim) {
+  let h = fin ? `<span>${esc(fin)}</span>` : '';
+  if (interim) h += `<span class="interim"> ${esc(interim)}</span>`;
+  onLiveText.innerHTML = h || '<span style="color:var(--muted);font-style:italic">Listening… speak now</span>';
+}
+
+function initSR() {
+  if (!SR) return;
+  recog = new SR(); recog.lang = onLang; recog.continuous = true; recog.interimResults = true; recog.maxAlternatives = 1;
+  recog.onstart = () => { isListening = true; onFinal = ''; onSetStatus(true, 'Listening — focus any text field'); onUpdateTxt('',''); btnStart.style.display = 'none'; btnStop.style.display = ''; };
+  recog.onresult = ev => {
+    let interim = '', nf = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; ev.results[i].isFinal ? nf += t + ' ' : interim += t; }
+    if (nf) { const p = processText(nf); onFinal += p + ' '; insertText(p + ' '); }
+    onUpdateTxt(onFinal.trim(), processText(interim));
+  };
+  recog.onerror = ev => {
+    const m = { 'not-allowed': '🔒 Microphone denied.', 'network': '🌐 Network error — switch to Offline Mode.', 'audio-capture': '🎤 No mic found.' };
+    if (m[ev.error]) showErr(m[ev.error]);
+    if (ev.error === 'not-allowed') shouldRestart = false;
+  };
+  recog.onend = () => {
+    isListening = false;
+    if (shouldRestart) { onSetStatus(true, 'Reconnecting…'); setTimeout(() => { if (shouldRestart) { recog.lang = onLang; recog.start(); } }, 350); }
+    else { onSetStatus(false, 'Stopped'); btnStart.style.display = ''; btnStop.style.display = 'none'; }
+  };
+}
+
+function onStart() {
+  if (!SR) { showErr('Web Speech not supported. Use Offline Mode or Chrome/Edge.'); return; }
+  shouldRestart = true; if (!recog) initSR();
+  if (!isListening) { recog.lang = onLang; recog.start(); }
+}
+function onStop() {
+  shouldRestart = false; if (recog && isListening) recog.stop();
+  onSetStatus(false, 'Stopped'); btnStart.style.display = ''; btnStop.style.display = 'none';
+}
+window.setLang = lang => {
+  onLang = lang;
+  document.getElementById('langHI').classList.toggle('active', lang === 'hi-IN');
+  document.getElementById('langEN').classList.toggle('active', lang === 'en-IN');
+  if (recog) recog.lang = lang;
+  if (isListening) { recog.stop(); setTimeout(() => { if (shouldRestart) recog.start(); }, 400); }
+};
+btnStart.addEventListener('click', onStart); btnStop.addEventListener('click', onStop);
+document.getElementById('btnOnClear').addEventListener('click', () => { onFinal = ''; onLiveText.innerHTML = '<span style="color:var(--muted);font-style:italic">Cleared…</span>'; });
+document.getElementById('btnOnCopy').addEventListener('click', async () => { await navigator.clipboard.writeText(onLiveText.textContent||''); const b=document.getElementById('btnOnCopy'),o=b.innerHTML; b.innerHTML='✓ Copied!'; setTimeout(()=>b.innerHTML=o,1500); });
+document.addEventListener('keydown', e => { if (e.code==='Space' && mode==='online' && !getEditable()) { e.preventDefault(); isListening ? onStop() : onStart(); } });
+if (SR) initSR();
+
+// ═══ OFFLINE MODE (Whisper) ═══════════════════════════════════
+let whisper = null, modelLoaded = false, selModel = 'Xenova/whisper-base';
+let audioCtx = null, mediaStream = null, worklet = null, analyser = null, analyserBuf = null;
+let isRecording = false, samples = [], silFrames = 0, spFrames = 0, isTranscribing = false, offFinal = '';
+const SR_RATE = 16000, SIL_THRESH = 0.008, SIL_FRAMES = 60, MIN_SP = 15, MAX_SAMP = SR_RATE * 28;
+let afId = null;
+
+const wfc = document.getElementById('wfCanvas'), wfx = wfc.getContext('2d');
+wfc.width = 800; wfc.height = 44;
+
+function showErr(msg) { const eb = document.getElementById('errorBox'); eb.textContent = msg; eb.classList.add('show'); setTimeout(() => eb.classList.remove('show'), 9000); }
+
+window.selectModel = card => {
+  document.querySelectorAll('.model-card').forEach(c => c.classList.remove('selected'));
+  card.classList.add('selected'); selModel = card.dataset.model;
+};
+
+window.loadWhisperModel = async () => {
+  const btn = document.getElementById('btnLoadModel');
+  const dp = document.getElementById('dlProgress'), pf = document.getElementById('pFill');
+  const pt = document.getElementById('pText'), pfi = document.getElementById('pFile');
+  btn.disabled = true;
+  btn.innerHTML = '<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Loading…';
+  dp.classList.add('show'); pt.textContent = 'Initializing…'; pf.style.width = '0%';
+  const fp = {};
+  try {
+    whisper = await pipeline('automatic-speech-recognition', selModel, {
+      progress_callback: p => {
+        if (p.status === 'downloading') {
+          fp[p.file] = p.progress || 0;
+          const avg = Object.values(fp).reduce((s,v)=>s+v,0)/Object.values(fp).length;
+          pf.style.width = avg.toFixed(1)+'%'; pt.textContent = `Downloading… ${avg.toFixed(0)}%`; pfi.textContent = p.file ? `File: ${p.file}` : '';
+        } else if (p.status === 'loading') { pf.style.width = '95%'; pt.textContent = 'Loading into memory…'; pfi.textContent = ''; }
+        else if (p.status === 'ready') { pf.style.width = '100%'; pt.textContent = 'Ready!'; }
+      }
+    });
+    modelLoaded = true;
+    dp.classList.remove('show');
+    document.getElementById('modelPanel').style.display = 'none';
+    document.getElementById('loadedBadge').classList.add('show');
+    const mn = selModel.split('/')[1].replace('whisper-','Whisper ');
+    document.getElementById('loadedTxt').textContent = mn.charAt(0).toUpperCase()+mn.slice(1)+' loaded — fully offline ✓';
+    document.getElementById('offControls').style.display = '';
+    document.getElementById('offTxt').textContent = 'Model ready — click Start Recording';
+  } catch(err) {
+    showErr('Model load failed: ' + err.message);
+    btn.disabled = false;
+    btn.innerHTML = '↺ Retry';
+    dp.classList.remove('show');
+  }
+};
+
+const WLET = `class AC extends AudioWorkletProcessor{process(i){const c=i[0]?.[0];if(c)this.port.postMessage(c.slice());return true;}}registerProcessor('ac',AC);`;
+
+async function setupAudio() {
+  mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, sampleRate: SR_RATE } });
+  audioCtx = new AudioContext({ sampleRate: SR_RATE });
+  const blob = new Blob([WLET], { type: 'application/javascript' });
+  const url = URL.createObjectURL(blob);
+  await audioCtx.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+  const src = audioCtx.createMediaStreamSource(mediaStream);
+  analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+  analyserBuf = new Float32Array(analyser.fftSize);
+  worklet = new AudioWorkletNode(audioCtx, 'ac');
+  worklet.port.onmessage = e => {
+    const ch = e.data;
+    if (!isRecording) return;
+    let sum = 0; for (let i=0;i<ch.length;i++) sum+=ch[i]*ch[i];
+    const rms = Math.sqrt(sum/ch.length);
+    samples.push(...ch);
+    if (rms > SIL_THRESH) { spFrames++; silFrames = 0; }
+    else silFrames++;
+    const hasSpch = spFrames >= MIN_SP, longSil = silFrames >= SIL_FRAMES, tooLong = samples.length >= MAX_SAMP;
+    if ((hasSpch && longSil && !isTranscribing) || (tooLong && !isTranscribing)) {
+      const snap = spFrames; spFrames = 0; silFrames = 0;
+      const audio = new Float32Array(samples); samples = [];
+      doTranscribe(audio, snap);
+    }
+    if (!hasSpch && samples.length > SR_RATE * 2) samples = samples.slice(-SR_RATE);
+  };
+  src.connect(analyser); src.connect(worklet);
+}
+
+async function doTranscribe(audio, spCount) {
+  if (audio.length < SR_RATE * 0.2 || !whisper) return;
+  isTranscribing = true;
+  document.getElementById('procChip').classList.add('show');
+  document.getElementById('offTxt').textContent = 'Transcribing…';
+  try {
+    const res = await whisper({ array: audio, sampling_rate: SR_RATE }, { task: 'translate', language: null, return_timestamps: false });
+    let text = (res?.text || '').trim();
+    // Filter Whisper hallucinations on silence
+    if (/^(thank you\.?|thanks\.?|\.|you\.?|bye\.?|goodbye\.?|okay\.?)$/i.test(text)) text = '';
+    if (text) {
+      text = processText(text);
+      if (text) { offFinal += text + ' '; document.getElementById('offLiveText').textContent = offFinal.trim(); insertText(text + ' '); }
+    }
+  } catch(err) { console.error(err); }
+  document.getElementById('procChip').classList.remove('show');
+  document.getElementById('offTxt').textContent = isRecording ? 'Listening — speak and pause for text' : 'Stopped';
+  isTranscribing = false;
+}
+
+function drawWF() {
+  const W = wfc.width, H = wfc.height;
+  if (!analyser || !isRecording) {
+    wfx.clearRect(0,0,W,H); wfx.strokeStyle = '#d0d6e8'; wfx.lineWidth = 1.5;
+    wfx.beginPath(); wfx.moveTo(0,H/2); wfx.lineTo(W,H/2); wfx.stroke(); return;
+  }
+  analyser.getFloatTimeDomainData(analyserBuf);
+  wfx.clearRect(0,0,W,H); wfx.fillStyle='#f8f9fc'; wfx.fillRect(0,0,W,H);
+  wfx.strokeStyle='#0077cc'; wfx.lineWidth=1.5; wfx.beginPath();
+  const step=W/analyserBuf.length;
+  for(let i=0;i<analyserBuf.length;i++){const x=i*step,y=(1-(analyserBuf[i]+1)/2)*H;i===0?wfx.moveTo(x,y):wfx.lineTo(x,y);}
+  wfx.stroke(); afId=requestAnimationFrame(drawWF);
+}
+
+const offDot=document.getElementById('offDot'), offTxt=document.getElementById('offTxt');
+const offLiveBox=document.getElementById('offLiveBox'), offMW=document.getElementById('offMicWave');
+const btnOffStart=document.getElementById('btnOffStart'), btnOffStop=document.getElementById('btnOffStop');
+
+async function offStart() {
+  if (!modelLoaded) { showErr('Please load a model first.'); return; }
+  try {
+    if (!audioCtx || audioCtx.state === 'closed') await setupAudio();
+    else if (audioCtx.state === 'suspended') await audioCtx.resume();
+    isRecording = true; samples = []; silFrames = 0; spFrames = 0;
+    offDot.classList.add('active'); offLiveBox.classList.add('active'); offMW.style.display='inline-flex';
+    offTxt.textContent = 'Recording — speak naturally, text appears after each pause';
+    btnOffStart.style.display='none'; btnOffStop.style.display='';
+    drawWF();
+  } catch(err) { showErr('Microphone error: ' + err.message); }
+}
+function offStop() {
+  isRecording = false;
+  if (afId) { cancelAnimationFrame(afId); afId = null; }
+  drawWF();
+  offDot.classList.remove('active'); offLiveBox.classList.remove('active'); offMW.style.display='none';
+  offTxt.textContent = 'Stopped — click Start Recording to continue';
+  btnOffStart.style.display=''; btnOffStop.style.display='none';
+  if (samples.length > SR_RATE*0.3 && spFrames >= MIN_SP) { const a=new Float32Array(samples); samples=[]; doTranscribe(a,spFrames); }
+}
+btnOffStart.addEventListener('click', offStart); btnOffStop.addEventListener('click', offStop);
+document.getElementById('btnOffClear').addEventListener('click', () => { offFinal=''; document.getElementById('offLiveText').innerHTML='<span style="color:var(--muted);font-style:italic">Cleared…</span>'; });
+document.getElementById('btnOffCopy').addEventListener('click', async () => { await navigator.clipboard.writeText(document.getElementById('offLiveText').textContent||''); const b=document.getElementById('btnOffCopy'),o=b.innerHTML; b.innerHTML='✓ Copied!'; setTimeout(()=>b.innerHTML=o,1500); });
+
+drawWF(); updateCtrs();
+</script>
+</body>
+</html>
